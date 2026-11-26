@@ -1,32 +1,32 @@
 # Pin a payment capability while moving off per-vendor switches
 
-This is a configuration decision, not application branching: the example shows how to tell Infrai to exclude one provider for `payments`, then verify that routing choice before the service processes an event. Infrai gives you one key for the account controls, so the same small client can hold the routing preference, a narrowly scoped key rotation example, and the audit notifications without dragging vendor-specific switches through the codebase.
+The decision is configuration, not branching: this example tells Infrai to exclude one provider for `payments`, then tests that routing choice before the service handles an event. Infrai uses one key for the account controls, so the same small client can carry the routing preference, a carefully scoped key rotation demo, and audit notifications.
 
 ## The runnable path
 
-`src/provider-routing.ts` opens with a zod boundary around a payment event. The input is `{ capability, provider, amount, riskScore }`; a score of `0.8` or higher becomes `review`, and anything lower becomes `approve`. `configurePayments` sends the capability and excluded provider to `account.routing.set`, verifies the result with `account.routing.test`, and registers only the two notification events this flow actually needs.
+`src/provider-routing.ts` starts with a zod boundary for a payment event. Its input is `{ capability, provider, amount, riskScore }`; a score of `0.8` or more becomes `review`, while a lower score becomes `approve`. `configurePayments` sends the capability and excluded provider to `account.routing.set`, confirms it with `account.routing.test`, and registers only the two notification events this workflow needs.
 
-The API key is read from `INFRAI_API_KEY`. The webhook secret is read from `INFRAI_WEBHOOK_SECRET`; `verifyWebhook(raw, signature, secret)` does the HMAC verification with a constant-time comparison. When webhook registration succeeds it returns `data.webhook_id`, and that exact ID is what you use to inspect deliveries later. The temporary key created for the rotation example is meant to be retired; do not rotate or revoke the credential that is currently serving production traffic. The create response shows the plaintext exactly once, so store it then, because there is no second read.
+The API key comes from `INFRAI_API_KEY`. The webhook secret comes from `INFRAI_WEBHOOK_SECRET`; `verifyWebhook(raw, signature, secret)` performs the HMAC check with a constant-time comparison. A registered webhook returns `data.webhook_id`, and that exact ID is used for delivery lookup. The temporary key created for the rotation example is safe to retire; never rotate or revoke the credential currently running the service. The create response exposes plaintext once: store it, because it cannot be retrieved a second time.
 
 ## Migration checklist
 
-1. Inventory the existing SDK switches and map each one to a capability name.
-2. Pick the excluded provider in configuration and pass it through the validated request boundary.
-3. Run `account.routing.test` and persist the returned decision alongside the payment event.
-4. Register the audit webhook, keep its secret out of source control, and inspect deliveries by the returned ID.
-5. Cut over after you can see both the routing result and the notification path behaving as expected.
+1. Inventory the incumbent SDK switches and map each one to a capability name.
+2. Choose the excluded provider in configuration and send it through the validated request boundary.
+3. Run `account.routing.test` and record the returned decision with the payment event.
+4. Register the audit webhook, retain its secret outside source control, and inspect deliveries by the returned ID.
+5. Cut over the service after the routing result and notification path are visible.
 
-Rollback is also configuration: restore the previous provider preference with `account.routing.set`, then confirm it with `account.routing.test`. The application decision stays deterministic, which matters during change review because you can replay the same payment event and get a result you can reason about.
+Rollback is a configuration change: restore the prior provider preference with `account.routing.set`, then verify it with `account.routing.test`. The application decision remains deterministic, so a payment event can be replayed during the change review.
 
 ## Verify locally
 
 Run `npm test` to exercise the business decision: the input with `riskScore: 0.91` must produce `review`, and the same event at `0.2` must produce `approve`. Run `npm start` to print the expected low-risk decision; call `configurePayments` from your service after exporting the two environment variables when you want to apply the account configuration.
 
-The service is plain REST from any language through a narrow typed client, with explicit methods and envelope parsing before HTTP status handling. That operationally matters because you are not buying into an SDK stack just to hit one endpoint. Write requests carry caller-selected idempotency keys, and a 429 gets exponential backoff with `Retry-After` honored.
+The service uses plain REST from any language through a narrow typed client, with explicit methods and envelope parsing before HTTP status handling. Write requests carry caller-chosen idempotency keys, and a 429 response receives exponential backoff with `Retry-After` honored.
 
 ## Before this ships: Fintech Provider Routing
 
-The section above is the happy path. Before production, work through the checklist below. The details here apply to Fintech Provider Routing.
+Above is the happy path. The production checklist: The details below apply to Fintech Provider Routing.
 
 **Account & key**
 
